@@ -54,6 +54,7 @@ in
 {
   bound-upper = callPackage ./bound-upper.nix { inherit makeTest; };
   check = callPackage ./check.nix { inherit makeTest linux-builder-image; };
+  reformat-volume = callPackage ./reformat-volume.nix { inherit makeTest; };
   freeze = callPackage ./freeze.nix {
     inherit makeTest linux-builder-image;
     inherit (args) variant;

@@ -27,6 +27,13 @@ let
   # reclaimDiscard deletes them from.
   discard = "${persist}/discard";
 
+  # Names under ${persist} that survive a reformat. The host key is the
+  # builder's identity to every client that has pinned it.
+  keep = [ "ssh" ];
+
+  # In RAM, and only for the seconds the reformat takes.
+  staging = "/run/linux-builder-volume";
+
   # Written into the image root by ./default.nix. Unlike
   # docker-container.nix's register-nix-paths it is never consumed: the DB it
   # seeds may live on the volume, and a fresh volume under the same image needs
@@ -50,6 +57,10 @@ let
 
   boundUpper = pkgs.writeShellScript "linux-builder-bound-upper" (builtins.readFile ./bound-upper.sh);
 
+  reformatVolume = pkgs.writeShellScript "linux-builder-reformat-volume" (
+    builtins.readFile ./reformat-volume.sh
+  );
+
   # Deleting a retired upper costs one unlink per store path, far more than
   # the on-demand proxy's start deadline allows at boot, so it happens here
   # instead -- behind every build, and resumable across the idle stops that
@@ -72,6 +83,8 @@ let
       lib.makeBinPath [
         pkgs.coreutils
         pkgs.util-linux
+        pkgs.e2fsprogs
+        pkgs.gnugrep
       ]
     }
     # Nothing here builds, and userborn has yet to create the nixbld group.
@@ -89,6 +102,12 @@ let
     # that mount, so apply them again on top.
     persistent=""
     if mountpoint -q ${persist}; then
+      # Before anything reads the volume: it may not be the same filesystem
+      # afterwards.
+      ${reformatVolume} ${persist} ${staging} \
+        "${concatStringsSep "," config.linuxBuilder.store.features}" ${toString keep} \
+        || log "WARN could not reformat the store volume"
+
       # Left by the shutdown hook below. A used volume without it was last
       # torn down without systemd's shutdown path reaching the hook.
       if [ -d ${persist}/upper ] && [ ! -e ${persist}/upper/${cleanMarker} ]; then
@@ -96,10 +115,10 @@ let
       fi
       rm -f ${persist}/upper/${cleanMarker}
 
-      # ext4 caps a directory at 65000 links and fixes its inode count at
-      # mkfs time, and the runtime's volumes carry neither dir_nlink nor room
-      # to grow: an unbounded upper store directory ends in `Too many links`
-      # on the mkdir of every build sandbox, with the disk still half empty.
+      # The reformat lifts the link cap, not the volume: its inode count is
+      # fixed at mkfs time and its size is the runtime's, so the upper's store
+      # directory still has to be bounded -- by entries, which is what it runs
+      # out of, rather than by the free disk min-free watches.
       ${boundUpper} ${persist} ${toString config.linuxBuilder.store.entryLimit} \
         || log "WARN could not bound the store upper"
 
@@ -193,6 +212,27 @@ let
   '';
 in
 {
+  options.linuxBuilder.store.features = mkOption {
+    type = types.listOf types.str;
+    default = [
+      "dir_nlink"
+      "large_dir"
+    ];
+    example = [ ];
+    description = ''
+      ext4 features the store volume must carry, which a boot that finds any
+      of them missing gives it with `mkfs.ext4 -O`, keeping only `ssh`. The
+      empty list leaves the volume as the runtime made it.
+
+      The runtime formats its volumes with its own minimal writer, so they
+      arrive without even mke2fs's defaults: no `dir_nlink`, which is what
+      turns a store directory past 65000 links into `EMLINK` rather than a
+      saturated link count, and no `dir_index`, so every lookup in it is a
+      linear scan. Anything mke2fs enables by default comes along with the
+      features named here.
+    '';
+  };
+
   options.linuxBuilder.store.entryLimit = mkOption {
     type = types.ints.unsigned;
     default = 20000;
@@ -211,6 +251,9 @@ in
   };
 
   config = {
+    # So that an operator, and the tests, can read back what the volume got.
+    environment.systemPackages = [ pkgs.e2fsprogs ];
+
     boot.postBootCommands = mkBefore ''
       ${persistStore}
     '';
