@@ -52,6 +52,7 @@ let
   };
 in
 {
+  bound-upper = callPackage ./bound-upper.nix { inherit makeTest; };
   check = callPackage ./check.nix { inherit makeTest linux-builder-image; };
   freeze = callPackage ./freeze.nix {
     inherit makeTest linux-builder-image;

@@ -13,9 +13,19 @@
 }:
 
 let
-  inherit (lib) concatStringsSep mkBefore mkForce;
+  inherit (lib)
+    concatStringsSep
+    mkBefore
+    mkForce
+    mkOption
+    types
+    ;
 
   persist = "/persist";
+
+  # Where ./bound-upper.sh parks the uppers it has retired, and where
+  # reclaimDiscard deletes them from.
+  discard = "${persist}/discard";
 
   # Written into the image root by ./default.nix. Unlike
   # docker-container.nix's register-nix-paths it is never consumed: the DB it
@@ -37,6 +47,24 @@ let
   nixBin = "${config.nix.package.out}/bin";
 
   storeMountOpts = concatStringsSep "," config.boot.nixStoreMountOpts;
+
+  boundUpper = pkgs.writeShellScript "linux-builder-bound-upper" (builtins.readFile ./bound-upper.sh);
+
+  # Deleting a retired upper costs one unlink per store path, far more than
+  # the on-demand proxy's start deadline allows at boot, so it happens here
+  # instead -- behind every build, and resumable across the idle stops that
+  # interrupt it, because rm frees as it goes.
+  reclaimDiscard = pkgs.writeShellScript "linux-builder-reclaim-discard" ''
+    set -u
+    export PATH=${lib.makeBinPath [ pkgs.coreutils ]}
+
+    for dir in ${discard}/*; do
+      [ -e "$dir" ] || continue
+      echo "linux-builder: reclaiming $dir" >&2
+      rm -rf -- "$dir" || echo "linux-builder: WARN could not fully reclaim $dir" >&2
+    done
+    rmdir ${discard} 2>/dev/null || true
+  '';
 
   persistStore = pkgs.writeShellScript "linux-builder-persistent-store" ''
     set -u
@@ -67,6 +95,14 @@ let
         log "WARN the store volume's previous shutdown was not clean (no /nix/${cleanMarker})"
       fi
       rm -f ${persist}/upper/${cleanMarker}
+
+      # ext4 caps a directory at 65000 links and fixes its inode count at
+      # mkfs time, and the runtime's volumes carry neither dir_nlink nor room
+      # to grow: an unbounded upper store directory ends in `Too many links`
+      # on the mkdir of every build sandbox, with the disk still half empty.
+      ${boundUpper} ${persist} ${toString config.linuxBuilder.store.entryLimit} \
+        || log "WARN could not bound the store upper"
+
       mkdir -p ${persist}/upper ${persist}/work /nix/.ro
       if mount --bind /nix /nix/.ro \
         && mount -t overlay overlay \
@@ -157,12 +193,44 @@ let
   '';
 in
 {
-  boot.postBootCommands = mkBefore ''
-    ${persistStore}
-  '';
+  options.linuxBuilder.store.entryLimit = mkOption {
+    type = types.ints.unsigned;
+    default = 20000;
+    description = ''
+      How many entries the overlay upper's `store` directory may hold before a
+      boot retires it, leaving the next one to warm from the binary caches.
+      0 disables the bound. It is read as a count of directory entries rather
+      than of links so that it still holds on a volume whose ext4 saturates
+      nlink instead of refusing to grow.
 
-  # Superseded by the seeding above, which has to run against the overlay.
-  systemd.services.register-nix-paths.enable = mkForce false;
+      The default leaves room for a retired upper to still be there: measured
+      store paths run about 8MiB each, so a volume holds both this upper and
+      the one being reclaimed well inside the 512GiB the runtime gives it, and
+      both well inside ext4's 65000 links.
+    '';
+  };
 
-  systemd.shutdown.linux-builder-sync-volume = syncVolume;
+  config = {
+    boot.postBootCommands = mkBefore ''
+      ${persistStore}
+    '';
+
+    # Superseded by the seeding above, which has to run against the overlay.
+    systemd.services.register-nix-paths.enable = mkForce false;
+
+    systemd.services.linux-builder-reclaim-discard = {
+      description = "Reclaim the store uppers the boot-time bound retired";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "local-fs.target" ];
+      unitConfig.ConditionPathExists = discard;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = reclaimDiscard;
+        Nice = 19;
+        IOSchedulingClass = "idle";
+      };
+    };
+
+    systemd.shutdown.linux-builder-sync-volume = syncVolume;
+  };
 }

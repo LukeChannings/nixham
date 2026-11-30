@@ -8,13 +8,16 @@ let
   # Differs from image only by an /etc file: a different system, so a
   # different store-path closure under the same volume.
   imageB = variant [ { environment.etc.lbi-persist-b.text = "b"; } ];
+  # A limit a single probe is certain to exceed.
+  imageBound = variant [ { linuxBuilder.store.entryLimit = 2; } ];
 in
 scope {
   helpers = [ ./persist.sh ];
   setupFile = ''
     REF_A="$(load_image ${image})"
     REF_B="$(load_image ${imageB})"
-    export REF_A REF_B LBI_PROBE_DRV=${./probe-drv.nix}
+    REF_BOUND="$(load_image ${imageBound})"
+    export REF_A REF_B REF_BOUND LBI_PROBE_DRV=${./probe-drv.nix}
     [ "$REF_A" != "$REF_B" ]
   '';
   # Every test has a fresh volume and container of its own.
@@ -115,6 +118,22 @@ scope {
       x 'nix-store --verify --check-contents'
       stop
       boot "$REF_A"
+    '';
+    "an upper over the entry limit is retired at boot, and reclaimed behind the next build" = ''
+      boot "$REF_BOUND"
+      out="$(probe bound)"
+      stop
+
+      boot "$REF_BOUND"
+      run logs
+      assert_output --partial 'reset the store upper'
+      assert_output --partial 'seeding the Nix DB'
+      x "[ ! -e /persist/upper/store/''${out#/nix/store/} ]"
+      x 'ls -d /persist/discard/*/upper'
+
+      x 'systemctl start linux-builder-reclaim-discard.service'
+      x '[ ! -e /persist/discard ]'
+      x "nix-store --check-validity /run/booted-system"
     '';
     "a DB that lost the closure behind a surviving stamp is re-seeded, and GC keeps the system" = ''
       boot "$REF_A"

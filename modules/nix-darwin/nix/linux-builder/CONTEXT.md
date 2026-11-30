@@ -14,6 +14,10 @@ The OCI image of a NixOS system purpose-built to act as the linux-builder. Confi
 **/config contract**:
 The image's runtime configuration surface: a read-only bind mount at `/config` (SSH `authorized_keys.d/<user>`, host key + optional cert, `trusted_user_ca_keys`, `nix.conf`) plus `NIX_CONFIG`/`NIX_CONFIG_*` environment variables, snapshotted once at boot into root-only RAM.
 
+**store bound**:
+The cap on how many entries the overlay's upper store directory may hold (`linuxBuilder.store.entryLimit`). A boot over it retires the whole upper into a generation of `/persist/discard`, which `linux-builder-reclaim-discard` deletes behind later builds; the next overlay warms from the binary caches. Without it the upper outgrows what the runtime's ext4 volume can hold — 65000 directory links, and an inode count fixed at mkfs time.
+_Avoid_: GC, which frees by disk space and so never fires on either limit
+
 **shuttled nix.conf**:
 The image's Nix settings, sent at boot as `NIX_CONFIG` instead of built into it. The image's own nix.conf is frozen to the base profile's, so changing Nix settings alone reuses the image; anything else rebuilds it.
 _Avoid_: runtime nix.conf
