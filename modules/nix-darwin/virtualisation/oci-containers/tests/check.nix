@@ -283,6 +283,16 @@ makeTest {
         assert_output --partial 'lock=/var/run/oci-containers/ssh/connect.lock'
         refute_output --partial 'exec socat'
       '';
+    "the proxy re-kickstarts the agent while it waits, no faster than the agent's throttle" = ''
+      run cat ${proxy full "ssh"}
+      assert_output --partial 'next=$((SECONDS + 10))'
+      assert_output --regexp 'sleep 1[[:space:]]+kick[[:space:]]+done'
+    '';
+    "the proxy blames a logged-out user once, not once a second" = ''
+      run cat ${proxy full "ssh"}
+      assert_output --partial '[ -n "$kicked" ] || log "kickstart failed (is alice logged in?)"'
+      assert_output --partial 'kicked=1'
+    '';
     "the idle watchdog stops the container after idleTimeout, unless a connection or a session is open" =
       ''
         assert_equal ${json (agent full "ssh-idle").serviceConfig.StartInterval} 60

@@ -142,6 +142,7 @@ let
 
   ensureResources = runtime.ensureScript;
   readinessTimeout = 120;
+  agentThrottle = 10;
 
   startScript =
     name: c:
@@ -253,11 +254,24 @@ let
         [ -n "$ip" ] && socat -u /dev/null "TCP4:$ip:$port,connect-timeout=2" 2>/dev/null
       }
 
+      # kickstart is a no-op on a job already running, and the agent is not
+      # kept alive: one that exits just after it (the idle watchdog's `stop`
+      # landing as this connection arrives) is never started again. So keep
+      # kicking, at the throttle launchd would restart the agent on itself.
+      kicked=""
+      next=0
+      kick() {
+        [ "$SECONDS" -ge "$next" ] || return 0
+        next=$((SECONDS + ${toString agentThrottle}))
+        /bin/launchctl kickstart "gui/$uid/${agentLabel name}" >/dev/null 2>&1 && return 0
+        [ -n "$kicked" ] || log "kickstart failed (is ${user} logged in?)"
+        kicked=1
+      }
+
       ip=""
       if ! probe; then
         log "starting ${name}"
-        /bin/launchctl kickstart "gui/$uid/${agentLabel name}" >/dev/null 2>&1 \
-          || log "kickstart failed (is ${user} logged in?)"
+        kick
         deadline=$((SECONDS + ${toString od.startTimeout}))
         until probe; do
           if [ "$SECONDS" -ge "$deadline" ]; then
@@ -265,6 +279,7 @@ let
             exit 1
           fi
           sleep 1
+          kick
         done
         log "${name} is up at $ip"
       fi
@@ -730,7 +745,7 @@ in
           serviceConfig = {
             RunAtLoad = c.autoStart;
             KeepAlive = c.keepAlive;
-            ThrottleInterval = 10;
+            ThrottleInterval = agentThrottle;
             StandardOutPath = "${logDir}/${name}.log";
             StandardErrorPath = "${logDir}/${name}.log";
           };
