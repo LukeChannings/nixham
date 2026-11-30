@@ -88,6 +88,16 @@ makeTest {
       assert_equal "$(cat "$calls")" "$(printf '%s\n' 'act_runner create-runner-file --instance https://forge.example.com --secret secret --name mac' 'act_runner daemon --config /config.yaml')"
       assert_equal "$(jq -c .labels "$state/.runner")" '["macos-arm64:host"]'
     '';
+    "the runner waits for a secret that secrets install after boot" = ''
+      run timeout 2 bash ${../start.sh} "$state" https://forge.example.com "$BATS_TEST_TMPDIR/late" mac '[]' /config.yaml /nix/store/aaa-generation
+      assert_equal "$status" 124
+      assert_equal "$(cat "$calls" 2>/dev/null || true)" ""
+      (sleep 1 && printf 'secret\n' >"$BATS_TEST_TMPDIR/late") &
+      run timeout 10 bash ${../start.sh} "$state" https://forge.example.com "$BATS_TEST_TMPDIR/late" mac '[]' /config.yaml /nix/store/aaa-generation
+      assert_success
+      run cat "$calls"
+      assert_line 'act_runner create-runner-file --instance https://forge.example.com --secret secret --name mac'
+    '';
     "the running daemon records which generation it is, and its own pid" = ''
       run bash ${../start.sh} "$state" https://forge.example.com "$BATS_TEST_TMPDIR/secret" mac '[]' /config.yaml /nix/store/aaa-generation
       assert_success

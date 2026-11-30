@@ -3,6 +3,9 @@
 set -euo pipefail
 state=$1 instance=$2 secret=$3 name=$4 labels=$5 config=$6 closure=$7
 
+# At boot, sops-install-secrets may not have written it yet.
+until [ -e "$secret" ]; do sleep 1; done
+
 mkdir -p "$state"
 cd "$state"
 # Recreated at every start, so Forgejo is told the labels even after its
