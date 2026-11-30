@@ -181,6 +181,18 @@ let
           description = "Only listen on HTTPS, no HTTP.";
         };
 
+        http2 = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            Serve HTTP/2 on this virtual host's SSL listens, with the `http2`
+            directive nginx takes in the server block since 1.25.1.
+            As on NixOS, nginx enables HTTP/2 for every server block sharing an
+            address and port as soon as one of them enables it, so turning it
+            off takes turning it off on all of them.
+          '';
+        };
+
         enableACME = mkOption {
           type = types.bool;
           default = false;
@@ -343,12 +355,14 @@ let
         }
       '';
       locationBlocks = concatStringsSep "\n" (mapAttrsToList locationBlock vhost.locations);
+      http2Directive = optionalString (vhost.http2 && any (l: l.ssl) (hostListen vhost)) "http2 on;";
     in
     ''
       ${httpRedirectServer}
       server {
         ${listenLines vhost}
         server_name ${serverNames};
+        ${http2Directive}
         ${sslDirectives}
         ${locationBlocks}
         ${vhost.extraConfig}

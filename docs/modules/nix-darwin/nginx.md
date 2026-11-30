@@ -532,6 +532,27 @@ false
 
 - [\<nixham/modules/nix-darwin/services/nginx/default.nix>](../../../modules/nix-darwin/services/nginx/default.nix)
 
+## services.nginx.virtualHosts.\<name>.http2
+
+Serve HTTP/2 on this virtual host’s SSL listens, with the `http2`
+directive nginx takes in the server block since 1.25.1.
+As on NixOS, nginx enables HTTP/2 for every server block sharing an
+address and port as soon as one of them enables it, so turning it
+off takes turning it off on all of them.
+
+*Type:*
+boolean
+
+*Default:*
+
+```nix
+true
+```
+
+*Declared by:*
+
+- [\<nixham/modules/nix-darwin/services/nginx/default.nix>](../../../modules/nix-darwin/services/nginx/default.nix)
+
 ## services.nginx.virtualHosts.\<name>.listen
 
 Explicit listen directives. If empty, derived from `listenAddresses`

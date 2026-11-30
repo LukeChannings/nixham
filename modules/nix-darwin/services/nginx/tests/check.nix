@@ -97,6 +97,16 @@ let
         forceSSL = true;
       };
       "plain.internal" = { };
+      "no-http2.internal" = tls // {
+        http2 = false;
+        listen = [
+          {
+            addr = "127.0.0.1";
+            port = 8444;
+            ssl = true;
+          }
+        ];
+      };
       "addrs.internal" = tls // {
         addSSL = true;
         listenAddresses = [ "127.0.0.2" ];
@@ -193,6 +203,13 @@ makeTest {
       run cat "$headers"
       assert_line --partial 'X-Forwarded-Server $hostname;'
       assert_equal "$(grep -c "include $headers;" "$conf")" 3
+    '';
+    "SSL vhosts serve HTTP/2, plain ones and http2 = false do not" = ''
+      assert_equal "$(grep -c 'http2 on;' "$conf")" 3
+      run awk '/server_name addrs.internal;/{f=1;next} f&&/server_name/{exit} f' "$conf"
+      assert_line --partial 'http2 on;'
+      run awk '/server_name no-http2.internal;/{f=1;next} f&&/server_name/{exit} f' "$conf"
+      refute_output --partial 'http2'
     '';
     "websockets are upgraded" = ''
       grep -F 'proxy_set_header Connection $connection_upgrade;' "$conf"
