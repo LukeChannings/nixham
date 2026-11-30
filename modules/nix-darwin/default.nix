@@ -9,7 +9,7 @@ let
   };
 in
 rec {
-  acme = module "acme" ./security/acme [ ];
+  acme = module "acme" ./security/acme [ launchd-wait4path ];
   alloy = module "alloy" ./services/monitoring/alloy [ ];
   apple-container = module "apple-container" ./virtualisation/apple-container [ ];
   nginx = module "nginx" ./services/nginx [ acme ];

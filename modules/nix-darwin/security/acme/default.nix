@@ -7,6 +7,7 @@ _nixham:
 }:
 let
   inherit (lib)
+    attrValues
     attrsToList
     concatMapStrings
     escapeShellArg
@@ -23,6 +24,7 @@ let
     mkOption
     mkOverride
     nameValuePair
+    optional
     optionalString
     optionals
     types
@@ -340,6 +342,8 @@ in
               ++ legoFlags name c
             )
           }";
+          waitForPaths =
+            attrValues c.credentialFiles ++ optional (c.environmentFile != null) c.environmentFile;
           serviceConfig = {
             RunAtLoad = true;
             StartCalendarInterval = calendar.${c.renewInterval};

@@ -26,6 +26,7 @@ let
         server = "https://acme-staging-v02.api.letsencrypt.org/directory";
         group = "certs";
         renewInterval = "hourly";
+        environmentFile = "/run/secrets/lego.env";
       };
       "standalone.example.com".listenHTTP = ":80";
     })
@@ -66,8 +67,8 @@ makeTest {
       assert_equal ${json s.failedAssertions} '[]'
     '';
     "each certificate is renewed daily or hourly, from boot, through the store's entrypoint" = ''
-      run echo ${esc (lib.last (args "acme-example.com"))}
-      assert_output --regexp '^/bin/wait4path /nix/store && exec /nix/store/[^ ]*-acme-example.com /private/var/lib/acme example.com _acme 30 '
+      run echo ${esc (lib.last (args "acme-standalone.example.com"))}
+      assert_output --regexp '^/bin/wait4path /nix/store && exec /nix/store/[^ ]*-acme-standalone.example.com /private/var/lib/acme standalone.example.com _acme 30 '
       assert_equal ${
         json [
           (s.daemon "acme-example.com").serviceConfig.RunAtLoad
@@ -76,6 +77,12 @@ makeTest {
           (s.daemon "acme-example.com").serviceConfig.StandardErrorPath
         ]
       } '[true,[{"Hour":2,"Minute":37}],[{"Minute":13}],"/var/log/acme/example.com.log"]'
+    '';
+    "renewal waits for credentials that secrets install after boot" = ''
+      run echo ${esc (lib.last (args "acme-example.com"))}
+      assert_output --regexp '^/bin/wait4path /nix/store && until \[ -e /run/secrets/token \]; do /bin/sleep 1; done && exec /nix/store/[^ ]*-acme-example.com '
+      run echo ${esc (lib.last (args "acme-dns.example.com"))}
+      assert_output --regexp '^/bin/wait4path /nix/store && until \[ -e /run/secrets/lego.env \]; do /bin/sleep 1; done && exec /nix/store/[^ ]*-acme-dns.example.com '
     '';
     "lego is told the challenge, account and server" = ''
       run echo ${esc (lib.last (args "acme-example.com"))}
