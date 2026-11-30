@@ -23,6 +23,7 @@ let
   ];
   noRedis = darwin.eval [ (litellm { redis.enable = false; }) ];
   noFunnel = darwin.eval [ (litellm { }) ];
+  withSecrets = darwin.eval [ (litellm { environmentFile = "/run/secrets/litellm.env"; }) ];
   daemon = name: (s.daemon name).serviceConfig;
   activation = text "launchd" s.config.system.activationScripts.script.text;
 in
@@ -64,6 +65,10 @@ makeTest {
       assert_equal ${esc (daemon "litellm").EnvironmentVariables.REDIS_URL} unix://${socket}
       run echo ${esc (lib.last (daemon "litellm").ProgramArguments)}
       assert_output --regexp '^/bin/wait4path /nix/store && until \[ -e ${socket} \]; do /bin/sleep 1; done && exec /nix/store/[^ ]*-litellm-start$'
+    '';
+    "litellm waits for its environmentFile, which secrets install after boot" = ''
+      run echo ${esc (lib.last (withSecrets.daemon "litellm").serviceConfig.ProgramArguments)}
+      assert_output --partial 'until [ -e /run/secrets/litellm.env ]; do /bin/sleep 1; done'
     '';
     "the directories are made before launchd loads the daemons" = ''
       run cat ${activation}

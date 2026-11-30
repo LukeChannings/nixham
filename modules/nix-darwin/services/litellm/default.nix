@@ -230,7 +230,9 @@ in
       {
         command = "${startScript}";
         # Only for ordering: KeepAlive recovers from a stale socket.
-        waitForPaths = optional cfg.redis.enable cfg.redis.unixSocket;
+        waitForPaths =
+          optional (cfg.environmentFile != null) cfg.environmentFile
+          ++ optional cfg.redis.enable cfg.redis.unixSocket;
         serviceConfig = {
           RunAtLoad = true;
           KeepAlive = true;
