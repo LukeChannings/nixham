@@ -116,7 +116,7 @@ makeTest {
       assert_equal "$(cat "$calls")" ""
     '';
     "the certificates join the OpenSSL bundle" = ''
-      run printf '%s\n' ${lib.escapeShellArgs (map toString s.config.security.pki.certificateFiles)}
+      run printf '%s\n' ${lib.concatMapStringsSep " " esc s.config.security.pki.certificateFiles}
       assert_line ${esc (toString ./fixtures/root.crt)}
       assert_line ${esc (toString ./fixtures/intermediate.crt)}
     '';

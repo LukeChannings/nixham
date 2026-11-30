@@ -113,7 +113,7 @@ let
   missing = eval {
     upstreams.cache.servers."a.invalid:3900".resolve = true;
   };
-  acme = darwin.eval [
+  acme = darwin.evalNative [
     {
       security.acme = {
         acceptTerms = true;
