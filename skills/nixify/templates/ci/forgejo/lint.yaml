@@ -16,9 +16,13 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           REF_NAME: ${{ github.ref_name }}
           TOKEN: ${{ github.token }}
+        # A helper, not https://$TOKEN@: curl's effective URL drops the
+        # userinfo, git takes that for a redirect, and the clone loses auth.
         run: >-
-          git clone --depth 1 -b "${HEAD_REF:-$REF_NAME}"
-          "https://$TOKEN@forge.channings.me/$GITHUB_REPOSITORY.git" .
+          git -c credential.helper= -c "credential.helper=!f() {
+          echo username=x; echo password=\$TOKEN; }; f"
+          clone --depth 1 -b "${HEAD_REF:-$REF_NAME}"
+          "https://forge.channings.me/$GITHUB_REPOSITORY.git" .
       # yamllint disable-line rule:line-length
       - uses: https://forge.channings.me/hartlandia/nixham/.forgejo/actions/setup-nix-shell@main
       - name: Lint
